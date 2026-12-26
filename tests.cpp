@@ -10,7 +10,10 @@ union Value { double d; char raw[9]; };
 struct Envelope { char tag; union { Value data; int code; }; short end; };
 struct Bits { unsigned a:3; int b:5; unsigned :2; unsigned c:22; unsigned d:2; char end; };
 struct Barrier { unsigned char a:2; unsigned :0; char end; };
+struct alignas(32) Aligned {char x; alignas(16) int y;};
 int main(){
+    auto al=lens::parse("struct alignas(32) Aligned {char x; alignas(16) int y;};",8,8);
+    if(al.size!=sizeof(Aligned)||al.alignment!=alignof(Aligned)||al.fields[1].offset!=offsetof(Aligned,y))return 10;
     auto td=lens::parse("typedef unsigned long DWORD; typedef struct {DWORD x;} Key; using Ref = Key*; struct Row {Key k; Ref p;};",8,8);
     if(td.size!=16||td.fields[0].child->size!=4||td.fields[1].bytes!=8||td.simple)return 9;
     auto bits=lens::parse("struct Bits { unsigned a:3; int b:5; unsigned :2; unsigned c:22; unsigned d:2; char end; };",4,8);
@@ -32,7 +35,7 @@ int main(){
     if(b.size!=sizeof(Packed)||b.alignment!=alignof(Packed)||b.fields[3].offset!=offsetof(Packed,weight))return 2;
     a.arrange(true);
     if(a.size!=24)return 3;
-    for(auto invalid:{"struct X {int a; char a;};","struct X {int a[0];};","struct X {int a:33;};"}){
+    for(auto invalid:{"struct alignas(3) Bad {int x;};","struct X {int a; char a;};","struct X {int a[0];};","struct X {int a:33;};"}){
         try{lens::parse(invalid,8,8);return 4;}catch(const std::runtime_error&){}
     }
 }

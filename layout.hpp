@@ -107,6 +107,23 @@ class Parser {
             throw runtime_error("Expected decimal number (0..99999)");
         return stoi(t);
     }
+    int alignmentSpec(const Types& types){
+        int result=0;
+        while(accept("alignas")){
+            expect("(");
+            int a;
+            if(!peek().empty()&&isdigit((unsigned char)peek()[0]))a=number();
+            else{
+                auto t=typeName();
+                a=types.contains(t)?types.at(t)->alignment:scalar(t);
+                if(!a)throw runtime_error("Unknown alignment type: "+t);
+            }
+            if(a>8192||(a&(a-1)))throw runtime_error("Alignment must be a power of two up to 8192");
+            result=max(result,a);
+            expect(")");
+        }
+        return result;
+    }
     int scalar(string t)const{
         static const map<string,int> sizes{
             {"bool",1},{"char",1},{"short",2},{"int",4},{"long",4},{"float",4},
@@ -118,13 +135,14 @@ class Parser {
         if(t.starts_with("std::"))t.erase(0,5);
         return sizes.contains(t)?sizes.at(t):t=="size_t"?ptr:0;
     }
-    shared_ptr<Layout> record(Types visible,int depth,string name,bool overlay){
+    shared_ptr<Layout> record(Types visible,int depth,string name,bool overlay,int align=0){
         if(depth>32)throw runtime_error("Nesting limit: 32");
         auto rec=make_shared<Layout>();
         auto& l=*rec;
         l.name=name;
         l.overlay=overlay;
-        l.simple=!overlay;
+        l.simple=!overlay&&!align;
+        l.alignment=max(1,align);
         if(!name.empty())visible.erase(name);
         auto outerAliases=aliases;
         set<string> names,local;
@@ -135,16 +153,20 @@ class Parser {
                 l.simple=false;
                 continue;
             }
+            bool aligned=peek()=="alignas";
+            int memberAlign=alignmentSpec(visible);
+            if(aligned)l.simple=false;
             Field f{};
             f.id=int(l.fields.size());
             bool defined=false;
             bool isUnion=accept("union");
             if(isUnion||accept("struct")){
+                int childAlign=alignmentSpec(visible);
                 f.type=peek()=="{"?"":identifier();
                 if(peek()=="{"){
                     defined=true;
                     l.simple=false;
-                    auto sub=record(visible,depth+1,f.type,isUnion);
+                    auto sub=record(visible,depth+1,f.type,isUnion,childAlign);
                     if(!f.type.empty()){
                         if(!local.insert(f.type).second)throw runtime_error("Duplicate type: "+f.type);
                         visible[f.type]=sub;
@@ -167,6 +189,8 @@ class Parser {
             }
             if(!n)throw runtime_error("Unsupported or incomplete type: "+f.type);
             f.alignment=f.child?f.child->alignment:min(n,pack);
+            if(memberAlign&&memberAlign<f.alignment)throw runtime_error("alignas cannot weaken alignment");
+            f.alignment=max(memberAlign,f.alignment);
             bool unnamed=peek()==":";
             if(unnamed)f.name="<reserved "+to_string(f.id)+">";
             else if(defined&&peek()==";"&&f.child&&f.child->name.empty())
@@ -181,7 +205,7 @@ class Parser {
             }
             f.bytes=n*f.count;
             if(accept(":")){
-                if(f.child||!f.suffix.empty()||f.type.ends_with("*")||f.type=="double"||f.type=="float")
+                if(aligned||f.child||!f.suffix.empty()||f.type.ends_with("*")||f.type=="double"||f.type=="float")
                     throw runtime_error("Bit-fields require an integer base");
                 f.bits=number();
                 if(f.bits>8*n||(!f.bits&&!unnamed))throw runtime_error("Invalid bit width");
@@ -206,7 +230,7 @@ public:
             for(size_t i=0;i<line.size();++i){
                 char c=line[i];
                 if(c==':'&&line[i+1]==':'){clean+="::";++i;continue;}
-                if(string("{};*[]:=").find(c)!=string::npos)clean+=string(" ")+c+" ";
+                if(string("{};*[]:=()").find(c)!=string::npos)clean+=string(" ")+c+" ";
                 else clean+=c;
             }
             clean+='\n';
@@ -228,9 +252,11 @@ public:
             }
             bool isUnion=accept("union");
             if(!isUnion)expect("struct");
+            if(peek()=="alignas")preserve=true;
+            int recordAlign=alignmentSpec(types);
             auto name=td&&peek()=="{"?string{}:identifier();
             if(types.contains(name))throw runtime_error("Duplicate type: "+name);
-            root=record(types,0,name,isUnion);
+            root=record(types,0,name,isUnion,recordAlign);
             if(td){
                 auto label=identifier();
                 if(name.empty())root->name=name=label;
