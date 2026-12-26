@@ -1,6 +1,6 @@
 #include "layout.hpp"
 #define NOMINMAX
-#include "document.hpp"
+#include "project.hpp"
 #include <cstddef>
 struct Probe {char tag; void* data; short values[3]; double weight; char end;};
 #pragma pack(push,2)
@@ -19,6 +19,12 @@ struct Derived: public Base, protected Extra {char flag;};
 template<class T, int N> struct Buffer { T values[N]; char end; };
 template<typename T> struct Wrapper { T value; };
 int main(){
+    auto file=std::filesystem::temp_directory_path()/("StructLens-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64())+".slens");
+    doc::save(file,{"unfinished",0,3,false});
+    doc::save(file,{"struct Test {\n int x;\n};",1,2,true});
+    auto p=doc::load(file);
+    std::filesystem::remove(file);
+    if(p.source!="struct Test {\n int x;\n};"||!p.compact||p.arch!=1||p.packing!=2)return 16;
     auto h=doc::header("#ifndef ROW_H\r\n#define ROW_H\r\n#include <cstdint>\n/* block */ struct Row {std::uint32_t id;}; // test\n#endif\n");
     if(lens::parse(h,4,8).size!=4)return 14;
     try{doc::header("#pragma pack(1)\nstruct Z{};");return 15;}catch(const std::runtime_error&){}

@@ -1,6 +1,6 @@
 #pragma once
 #include "layout.hpp"
-#include "document.hpp"
+#include "project.hpp"
 #include "imgui.h"
 namespace ui {
 using namespace ImGui;
@@ -168,6 +168,10 @@ void inspect(Layout root,int pack,bool compact){
     }
     if(compact)TextColored(amber,"Preview changes member order and may break ABI.");
 }
+inline bool dirty=false;
+inline bool discard(HWND owner){
+    return !dirty||MessageBoxW(owner,L"Discard unsaved changes?",L"StructLens",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)==IDYES;
+}
 void draw(HWND owner){
     static char source[doc::capacity]=R"(struct Header {
     uint16_t kind : 4;
@@ -195,13 +199,15 @@ struct Packet {
     Begin("Workspace",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove);
     PushFont(title);TextColored(mint,"StructLens");PopFont();
     SameLine();TextColored(muted,"  /   MSVC");
-    SameLine(); SetNextItemWidth(94);Combo("##arch",&arch,"x86\0x64\0");
-    SameLine();TextUnformatted("Pack");SameLine();SetNextItemWidth(76);Combo("##pack",&packing,"1\0""2\0""4\0""8\0");
-    SameLine();BeginDisabled(!l.simple);Checkbox("Reorder preview",&compact);EndDisabled();
+    SameLine(); SetNextItemWidth(94);dirty|=Combo("##arch",&arch,"x86\0x64\0");
+    SameLine();TextUnformatted("Pack");SameLine();SetNextItemWidth(76);dirty|=Combo("##pack",&packing,"1\0""2\0""4\0""8\0");
+    SameLine();BeginDisabled(!l.simple);dirty|=Checkbox("Reorder preview",&compact);EndDisabled();
     if(!l.simple){SameLine();TextColored(muted,"Fixed member order");}
     float w=max(920.f,GetContentRegionAvail().x);
     BeginChild("editor",{w*.36f,0},ImGuiChildFlags_Borders);
-    static bool dirty=false;
+    static doc::Path current;
+    constexpr auto filter=L"StructLens projects\0*.slens\0";
+    bool ctrl=GetIO().KeyCtrl;
     static string notice;
     bool loaded=false;
     if(Button("Import header")){
@@ -209,10 +215,40 @@ struct Packet {
             auto path=doc::choose(owner,L"C++ headers\0*.h;*.hpp;*.hh;*.hxx\0All files\0*.*\0");
             if(!path.empty()){
                 auto data=doc::header(doc::readText(path));
-                if(!dirty||MessageBoxW(owner,L"Discard unsaved edits?",L"StructLens",MB_YESNO|MB_DEFBUTTON2)==IDYES){
+                if(discard(owner)){
+                    current.clear();
                     strcpy_s(source,data.c_str());loaded=dirty=true;compact=false;
                     notice="Header imported";
                 }
+            }
+        }catch(const exception& e){notice=e.what();}
+    }
+    SameLine();
+    if(Button("Open")||(ctrl&&IsKeyPressed(ImGuiKey_O,false))){
+        try{
+            auto file=doc::choose(owner,filter);
+            if(!file.empty()){
+                auto p=doc::load(file);
+                if(discard(owner)){
+                    current=file;
+                    strcpy_s(source,p.source.c_str());
+                    arch=p.arch;packing=p.packing;compact=p.compact;
+                    loaded=true;dirty=false;notice="Project opened";
+                }
+            }
+        }catch(const exception& e){notice=e.what();}
+    }
+    SameLine();
+    bool saveNow=Button("Save")||(ctrl&&IsKeyPressed(ImGuiKey_S,false));
+    SameLine();
+    bool saveAs=Button("As...")||(saveNow&&GetIO().KeyShift);
+    if(IsItemHovered())SetTooltip("Save as   Ctrl+Shift+S");
+    if(saveNow||saveAs){
+        try{
+            auto file=(saveAs||current.empty())?doc::choose(owner,filter,true):current;
+            if(!file.empty()){
+                doc::save(file,{source,arch,packing,compact});
+                current=file;dirty=false;notice="Project saved";
             }
         }catch(const exception& e){notice=e.what();}
     }
@@ -220,6 +256,10 @@ struct Packet {
     bool changed=InputTextMultiline("##code",source,sizeof source,{-1,-76},ImGuiInputTextFlags_AllowTabInput);
     PopFont();
     dirty|=changed;
+    static wstring lastTitle;
+    wstring caption=wstring(dirty?L"* ":L"")+(current.empty()?L"Untitled":current.filename().wstring())+L" - StructLens 1.0.0";
+    if(lastTitle!=caption){SetWindowTextW(owner,caption.c_str());lastTitle=caption;}
+    if(changed)notice="Unsaved edits";
     TextColored(muted,"%s",notice.empty()?"Click > to inspect a nested record":notice.c_str());
     if(IsItemHovered()&&!notice.empty())SetTooltip("%s",notice.c_str());
     TextColored(mint,"64 B lines   /   bits run low to high");
