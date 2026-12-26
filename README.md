@@ -23,9 +23,19 @@ Each row represents 16 bytes. Mint rules mark 64-byte boundaries assuming an ali
 
 ## Supported declarations
 
-One named struct, one member per declaration. Use bool, char, wchar_t, short, int, long, float, double, size_t, fixed-width integers, pointers and one-dimensional arrays with decimal bounds. Line comments are supported. Select packing 1, 2, 4 or 8 in the toolbar. Limits are 256 fields and 16 KiB of input.
+The last top-level struct or union is the inspected record. Define its dependencies first or directly inside it. Select a member marked **>** to drill down, change the array index and use **Back** to return. The path shows the absolute byte offset. Table offsets are local to the current record.
 
-This is a layout model for a subset of C++, not a compiler. No bit-fields, inheritance, nested definitions, unions, macros or alignas. Supply declarations for external pointer types yourself. Verify exported code with your target compiler.
+~~~cpp
+struct Header { unsigned kind : 4; unsigned flags : 5; unsigned length : 7; };
+union Payload { float value; uint32_t raw; char bytes[4]; };
+struct Packet { Header headers[2]; Payload data; void* owner; };
+~~~
+
+- **Union member** chooses which alternative the byte map displays. The table keeps all alternatives at offset zero. Anonymous records appear as expandable groups.
+- **Bits** shows inclusive positions in the allocation unit. Colored segments run from low to high bits within each byte. Hover for a field name. Bytes is the shared storage size, so adding rows can double-count storage. Unnamed fields and zero-width barriers are supported.
+- **Local padding** excludes holes inside child records and unused bits. The reorder preview is available only for a single flat struct without bit-fields. Export from the root includes all definitions.
+- Use one member per declaration. Supported types include bool, char, wchar_t, short, int, long, long long, float, double, size_t, fixed-width integers, pointers and one-dimensional arrays with decimal bounds. Line comments are supported. Select packing 1, 2, 4 or 8 in the toolbar.
+- Limits are 16 KiB of input, 256 fields per record, 32 inline nesting levels and 1 MiB per record. The parser models a C++ subset. It does not evaluate macros, expressions, templates, typedefs, inheritance or alignas. Supply declarations for external pointer types yourself. Verify layout on your target compiler.
 
 ## Build and test
 
@@ -39,3 +49,4 @@ ctest --test-dir build -C Release --output-on-failure
 ~~~
 
 For 32-bit Windows use -A Win32 in a separate build directory. MIT licensed. Win32/DX11 integration adapted from the Dear ImGui example under IMGUI-LICENSE.txt.
+
