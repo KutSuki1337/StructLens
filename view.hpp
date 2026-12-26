@@ -80,9 +80,14 @@ void inspect(Layout l,int pack,bool compact){
     }
     if(Button("Copy C++ layout")){
         ostringstream s;
-        s<<"#include <cstdint>\n#include <cstddef>\n#include <stdint.h>\n#include <stddef.h>\n#pragma pack(push, "<<pack<<")\nstruct "<<l.name<<" {\n";
+        s<<"#include <cstdint>\n#include <cstddef>\n#include <stdint.h>\n#include <stddef.h>\n#pragma pack(push, "<<pack<<")\n";
+        if(!l.simple)s<<l.source<<"\n";
+        else {
+        s<<"struct "<<l.name<<" {\n";
         for(auto& f:l.fields)s<<"    "<<f.type<<" "<<f.name<<f.suffix<<"; // +"<<f.offset<<"\n";
-        s<<"};\n#pragma pack(pop)\nstatic_assert(sizeof("<<l.name<<") == "<<l.size<<");\n";
+        s<<"};\n";
+        }
+        s<<"#pragma pack(pop)\nstatic_assert(sizeof("<<l.name<<") == "<<l.size<<");\n";
         SetClipboardText(s.str().c_str());
     }
     if(compact)TextColored(amber,"Preview changes member order and may break ABI.");
@@ -121,3 +126,4 @@ void draw(){
     EndChild();End();
 }
 }
+
