@@ -11,6 +11,8 @@ struct Envelope { char tag; union { Value data; int code; }; short end; };
 struct Bits { unsigned a:3; int b:5; unsigned :2; unsigned c:22; unsigned d:2; char end; };
 struct Barrier { unsigned char a:2; unsigned :0; char end; };
 int main(){
+    auto td=lens::parse("typedef unsigned long DWORD; typedef struct {DWORD x;} Key; using Ref = Key*; struct Row {Key k; Ref p;};",8,8);
+    if(td.size!=16||td.fields[0].child->size!=4||td.fields[1].bytes!=8||td.simple)return 9;
     auto bits=lens::parse("struct Bits { unsigned a:3; int b:5; unsigned :2; unsigned c:22; unsigned d:2; char end; };",4,8);
     Bits probe{};
     probe.a=5;probe.b=3;probe.c=1;probe.d=2;
@@ -34,6 +36,3 @@ int main(){
         try{lens::parse(invalid,8,8);return 4;}catch(const std::runtime_error&){}
     }
 }
-
-
-

@@ -60,6 +60,34 @@ class Parser {
     vector<string> tokens;
     size_t pos{};
     int ptr,pack;
+    map<string,string> aliases;
+    string typeName(){
+        string t=take();
+        if(aliases.contains(t))return aliases.at(t);
+        if(t=="unsigned"||t=="signed"){
+            string sign=t;
+            t="int";
+            if(peek()=="char"||peek()=="short"||peek()=="long"||peek()=="int")t=take();
+            if(t=="long"&&accept("long"))t+=" long";
+            if(t!="char"&&t!="int")accept("int");
+            t=sign+" "+t;
+        }else if(t=="long"&&accept("long"))t+=" long";
+        return t;
+    }
+    void alias(string name,string type){
+        if(name!=type&&!aliases.emplace(name,type).second)
+            throw runtime_error("Duplicate alias: "+name);
+    }
+    void simpleAlias(bool usingSyntax){
+        string name;
+        if(usingSyntax){name=identifier();expect("=");}
+        if(peek()=="struct"||peek()=="union")take();
+        auto type=typeName();
+        while(accept("*"))type+="*";
+        if(!usingSyntax)name=identifier();
+        expect(";");
+        alias(name,type);
+    }
     string peek()const {return pos<tokens.size()?tokens[pos]:"";}
     string take(){
         if(pos==tokens.size()) throw runtime_error("Incomplete declaration");
@@ -98,9 +126,15 @@ class Parser {
         l.overlay=overlay;
         l.simple=!overlay;
         if(!name.empty())visible.erase(name);
+        auto outerAliases=aliases;
         set<string> names,local;
         expect("{");
         while(!accept("}")){
+            if(peek()=="typedef"||peek()=="using"){
+                simpleAlias(take()=="using");
+                l.simple=false;
+                continue;
+            }
             Field f{};
             f.id=int(l.fields.size());
             bool defined=false;
@@ -119,18 +153,10 @@ class Parser {
                     f.child=sub;
                 }
             }else {
-                f.type=take();
-                if(f.type=="unsigned"||f.type=="signed"){
-                    string sign=f.type;
-                    f.type="int";
-                    if(peek()=="char"||peek()=="short"||peek()=="long"||peek()=="int")f.type=take();
-                    if(f.type=="long"&&accept("long"))f.type+=" long";
-                    if(f.type!="char"&&f.type!="int")accept("int");
-                    f.type=sign+" "+f.type;
-                }else if(f.type=="long"&&accept("long"))f.type+=" long";
+                f.type=typeName();
             }
             if(!defined&&visible.contains(f.type))f.child=visible.at(f.type);
-            int n=scalar(f.type);
+            int n=f.type.ends_with("*")?ptr:scalar(f.type);
             if(peek()=="*"){
                 n=ptr;
                 f.child.reset();
@@ -167,6 +193,7 @@ class Parser {
             l.fields.push_back(f);
         }
         l.arrange(false);
+        aliases=move(outerAliases);
         return rec;
     }
 public:
@@ -179,7 +206,7 @@ public:
             for(size_t i=0;i<line.size();++i){
                 char c=line[i];
                 if(c==':'&&line[i+1]==':'){clean+="::";++i;continue;}
-                if(string("{};*[]:").find(c)!=string::npos)clean+=string(" ")+c+" ";
+                if(string("{};*[]:=").find(c)!=string::npos)clean+=string(" ")+c+" ";
                 else clean+=c;
             }
             clean+='\n';
@@ -188,15 +215,32 @@ public:
         for(string t;in>>t;)tokens.push_back(t);
         Types types;
         shared_ptr<Layout> root;
+        bool preserve=false;
         do{
+            if(accept("using")){simpleAlias(true);preserve=true;continue;}
+            bool td=accept("typedef");
+            if(td){
+                preserve=true;
+                if((peek()!="struct"&&peek()!="union")||
+                    (pos+2<tokens.size()&&tokens[pos+1]!="{"&&tokens[pos+2]!="{")){
+                    simpleAlias(false);continue;
+                }
+            }
             bool isUnion=accept("union");
             if(!isUnion)expect("struct");
-            auto name=identifier();
+            auto name=td&&peek()=="{"?string{}:identifier();
             if(types.contains(name))throw runtime_error("Duplicate type: "+name);
             root=record(types,0,name,isUnion);
+            if(td){
+                auto label=identifier();
+                if(name.empty())root->name=name=label;
+                else alias(label,name);
+            }
             types[name]=root;
             expect(";");
         }while(pos<tokens.size());
+        if(!root)throw runtime_error("Add a record definition");
+        root->simple&=!preserve;
         root->source=input;
         root->simple&=types.size()==1;
         return *root;
@@ -204,5 +248,3 @@ public:
 };
 inline Layout parse(const string& s,int ptr,int pack){return Parser(ptr,pack).run(s);}
 }
-
-
