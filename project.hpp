@@ -18,6 +18,7 @@ inline Project load(const Path& file){
        p.arch<0||p.arch>1||p.packing<0||p.packing>3||(header>>extra))
         throw runtime_error("Invalid project or unsupported version");
     p.source=data.substr(end+1);
+    erase(p.source,'\r');
     return p;
 }
 inline void save(const Path& file,const Project& p){
