@@ -1,14 +1,19 @@
-## StructLens 0.2.0 for Windows
+## StructLens 1.0.0 for Windows
 
-Inspect nested C++ records, overlapping union members and individual bits in a shared allocation unit.
+Import a self-contained C++ header, inspect how MSVC lays out the record and save the analysis as a .slens project.
 
-Open the built-in Packet example. Select headers and move the array index to 1 to inspect the second Header. Go back, open data and switch between three interpretations of the same four bytes. Hover over the split byte at offset 8 to inspect mode and state.
+### Try it in a minute
 
-- Named and inline structures, arrays of records and anonymous unions
-- MSVC bit-field packing with unnamed fields and zero-width barriers
-- Absolute offsets in navigation, local offsets in the member table and export of complete definitions
-- Higher contrast controls and independent scrolling for large byte maps
+Extract the ZIP and open StructLens.exe. Choose **Import header** and select **examples/Particle.hpp**. Inspect the base class and template buffer, then switch between x86 and x64 to see the owner pointer move. Save with Ctrl+S or reopen the included **examples/Particle.slens** with Ctrl+O.
 
-Download StructLens-x64.zip or StructLens-x86.zip, extract it and start StructLens.exe. Both builds model either architecture. Binaries are unsigned. Copy your source before closing.
+### New in 1.0
 
-See the README for syntax limits. Reordering is restricted to flat structs to preserve complex layouts.
+- typedef and using aliases, explicit alignas on records and fields
+- Single and multiple non-virtual inheritance with navigable bases
+- Nested record templates with type and integer arguments
+- UTF-8 header import with common guard and comment handling
+- Versioned projects that preserve source, architecture, packing and reorder preference
+
+Both portable binaries analyze both targets. Choose x86 for 32-bit Windows or x64 for 64-bit Windows. SHA256SUMS.txt lists both archives. The executables are unsigned.
+
+The built-in parser models a subset of C++. Headers need self-contained declarations. Virtual and empty bases, arbitrary preprocessing and template metaprogramming are outside the supported subset. See the bundled README for details.
