@@ -8,7 +8,16 @@ struct Point { char x; int y; };
 struct Mesh { char tag; Point points[3]; struct Info {double z;} info; };
 union Value { double d; char raw[9]; };
 struct Envelope { char tag; union { Value data; int code; }; short end; };
+struct Bits { unsigned a:3; int b:5; unsigned :2; unsigned c:22; unsigned d:2; char end; };
+struct Barrier { unsigned char a:2; unsigned :0; char end; };
 int main(){
+    auto bits=lens::parse("struct Bits { unsigned a:3; int b:5; unsigned :2; unsigned c:22; unsigned d:2; char end; };",4,8);
+    Bits probe{};
+    probe.a=5;probe.b=3;probe.c=1;probe.d=2;
+    auto raw=reinterpret_cast<unsigned char*>(&probe);
+    if(bits.size!=sizeof(Bits)||bits.fields[5].offset!=offsetof(Bits,end)||bits.fields[3].bit!=10||bits.fields[4].offset!=4||raw[0]!=29||(raw[1]&4)!=4||(raw[4]&3)!=2)return 7;
+    auto barrier=lens::parse("struct Barrier {unsigned char a:2; unsigned :0; char end;};",8,8);
+    if(barrier.size!=sizeof(Barrier)||barrier.fields[2].offset!=offsetof(Barrier,end))return 8;
     auto e=lens::parse("union Value {double d; char raw[9];}; struct Envelope {char tag; union {Value data; int code;}; short end;};",sizeof(void*),8);
     auto u=e.fields[1].child;
     if(e.size!=sizeof(Envelope)||e.fields[1].offset!=offsetof(Envelope,data)||!u->overlay||u->size!=sizeof(Value)||u->fields[1].offset!=0)return 6;
@@ -21,9 +30,10 @@ int main(){
     if(b.size!=sizeof(Packed)||b.alignment!=alignof(Packed)||b.fields[3].offset!=offsetof(Packed,weight))return 2;
     a.arrange(true);
     if(a.size!=24)return 3;
-    for(auto invalid:{"struct X {int a; char a;};","struct X {int a[0];};","struct X {int a:3;};"}){
+    for(auto invalid:{"struct X {int a; char a;};","struct X {int a[0];};","struct X {int a:33;};"}){
         try{lens::parse(invalid,8,8);return 4;}catch(const std::runtime_error&){}
     }
 }
+
 
 

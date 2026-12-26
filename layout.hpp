@@ -14,7 +14,7 @@ struct Field {
     string type, name, suffix;
     int bytes, alignment, id, offset{};
     shared_ptr<const Layout> child;
-    int count{1};
+    int count{1},bits{-1},bit{};
 };
 struct Layout {
     string name, source;
@@ -25,9 +25,26 @@ struct Layout {
         if(compact && simple) stable_sort(fields.begin(), fields.end(), [](auto& a,auto& b){
             return a.alignment>b.alignment;
         });
-        int payload=0;
+        int payload=0,unit=0,used=0;
         size=0;
         for(auto& f:fields){
+            if(f.bits==0){
+                if(unit){
+                    alignment=max(alignment,f.alignment);
+                    size=(size+f.alignment-1)&-f.alignment;
+                }
+                f.offset=size;
+                unit=used=0;
+                continue;
+            }
+            if(!overlay&&f.bits>0&&unit==f.bytes&&used+f.bits<=8*unit){
+                f.offset=size-unit;
+                f.bit=used;
+                used+=f.bits;
+                continue;
+            }
+            unit=f.bits>0?f.bytes:0;
+            used=max(0,f.bits);
             alignment=max(alignment,f.alignment);
             f.offset=overlay?0:(size+f.alignment-1)&-f.alignment;
             if(f.bytes>1048576-f.offset) throw runtime_error("Record exceeds 1 MiB");
@@ -68,6 +85,8 @@ class Parser {
             {"double",8},{"wchar_t",2},{"int8_t",1},{"uint8_t",1},{"int16_t",2},
             {"uint16_t",2},{"int32_t",4},{"uint32_t",4},{"int64_t",8},{"uint64_t",8}
         };
+        if(t.starts_with("unsigned ")||t.starts_with("signed "))t.erase(0,t.find(" ")+1);
+        if(t=="long long")return 8;
         if(t.starts_with("std::"))t.erase(0,5);
         return sizes.contains(t)?sizes.at(t):t=="size_t"?ptr:0;
     }
@@ -99,7 +118,17 @@ class Parser {
                     }else f.type=isUnion?"union":"struct";
                     f.child=sub;
                 }
-            }else f.type=take();
+            }else {
+                f.type=take();
+                if(f.type=="unsigned"||f.type=="signed"){
+                    string sign=f.type;
+                    f.type="int";
+                    if(peek()=="char"||peek()=="short"||peek()=="long"||peek()=="int")f.type=take();
+                    if(f.type=="long"&&accept("long"))f.type+=" long";
+                    if(f.type!="char"&&f.type!="int")accept("int");
+                    f.type=sign+" "+f.type;
+                }else if(f.type=="long"&&accept("long"))f.type+=" long";
+            }
             if(!defined&&visible.contains(f.type))f.child=visible.at(f.type);
             int n=scalar(f.type);
             if(peek()=="*"){
@@ -112,7 +141,9 @@ class Parser {
             }
             if(!n)throw runtime_error("Unsupported or incomplete type: "+f.type);
             f.alignment=f.child?f.child->alignment:min(n,pack);
-            if(defined&&peek()==";"&&f.child&&f.child->name.empty())
+            bool unnamed=peek()==":";
+            if(unnamed)f.name="<reserved "+to_string(f.id)+">";
+            else if(defined&&peek()==";"&&f.child&&f.child->name.empty())
                 f.name="<anonymous "+to_string(f.id)+">";
             else f.name=identifier();
             if(!names.insert(f.name).second)throw runtime_error("Duplicate field: "+f.name);
@@ -123,6 +154,14 @@ class Parser {
                 expect("]");
             }
             f.bytes=n*f.count;
+            if(accept(":")){
+                if(f.child||!f.suffix.empty()||f.type.ends_with("*")||f.type=="double"||f.type=="float")
+                    throw runtime_error("Bit-fields require an integer base");
+                f.bits=number();
+                if(f.bits>8*n||(!f.bits&&!unnamed))throw runtime_error("Invalid bit width");
+                if(!f.bits)f.bytes=0;
+                l.simple=false;
+            }
             expect(";");
             if(f.id>=256)throw runtime_error("Limit: 256 fields");
             l.fields.push_back(f);
@@ -136,8 +175,11 @@ public:
         string clean,line;
         istringstream lines(input);
         while(getline(lines,line)){
-            for(char c:line.substr(0,line.find("//"))){
-                if(string("{};*[]").find(c)!=string::npos)clean+=string(" ")+c+" ";
+            line=line.substr(0,line.find("//"));
+            for(size_t i=0;i<line.size();++i){
+                char c=line[i];
+                if(c==':'&&line[i+1]==':'){clean+="::";++i;continue;}
+                if(string("{};*[]:").find(c)!=string::npos)clean+=string(" ")+c+" ";
                 else clean+=c;
             }
             clean+='\n';
@@ -162,4 +204,5 @@ public:
 };
 inline Layout parse(const string& s,int ptr,int pack){return Parser(ptr,pack).run(s);}
 }
+
 
