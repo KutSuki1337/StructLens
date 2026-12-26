@@ -30,7 +30,7 @@ void CleanupRenderTarget();
 LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 // Main code
-int WINAPI WinMain(HINSTANCE,HINSTANCE,LPSTR,int)
+int WINAPI WinMain(HINSTANCE,HINSTANCE,LPSTR args,int)
 {
     // Create application window
     //ImGui_ImplWin32_EnableDpiAwareness();
@@ -58,6 +58,9 @@ int WINAPI WinMain(HINSTANCE,HINSTANCE,LPSTR,int)
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // Enable Gamepad Controls
 
     ui::theme();
+    if (!ImGui_ImplWin32_Init(hwnd) || !ImGui_ImplDX11_Init(g_pd3dDevice, g_pd3dDeviceContext))
+        return 2;
+    const bool smoke = strcmp(args, "--smoke-test") == 0;
     ImVec4 clear_color{};
     // Main loop
     bool done = false;
@@ -105,6 +108,7 @@ int WINAPI WinMain(HINSTANCE,HINSTANCE,LPSTR,int)
         g_pd3dDeviceContext->OMSetRenderTargets(1, &g_mainRenderTargetView, nullptr);
         g_pd3dDeviceContext->ClearRenderTargetView(g_mainRenderTargetView, clear_color_with_alpha);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+        if (smoke) done = true;
 
         // Present
         HRESULT hr = g_pSwapChain->Present(1, 0);   // Present with vsync
@@ -212,4 +216,5 @@ LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
     }
     return ::DefWindowProcW(hWnd, msg, wParam, lParam);
 }
+
 
