@@ -22,7 +22,7 @@ jobs:
       - run: ctest --test-dir build -C Release --output-on-failure
       - shell: pwsh
         run: |
-          Compress-Archive -Path build/Release/StructLens.exe,README.md,LICENSE,IMGUI-LICENSE.txt -DestinationPath StructLens-${{ matrix.arch }}.zip
+          Compress-Archive -Path build/Release/StructLens.exe,examples,README.md,LICENSE,IMGUI-LICENSE.txt -DestinationPath StructLens-${{ matrix.arch }}.zip
       - uses: actions/upload-artifact@v4
         with:
           name: StructLens-${{ matrix.arch }}
