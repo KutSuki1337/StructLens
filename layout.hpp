@@ -61,8 +61,93 @@ class Parser {
     size_t pos{};
     int ptr,pack;
     map<string,string> aliases;
+    struct Pattern {
+        vector<string> params,body;
+        bool overlay{};
+    };
+    map<string,Pattern> patterns;
+    map<string,shared_ptr<const Layout>> instances;
+    set<string> pending;
+    int expansions{};
+    void pattern(){
+        Pattern def;
+        expect("<");
+        do{
+            if(!accept("class")&&!accept("typename")&&!accept("int")&&!accept("size_t")&&!accept("std::size_t")){
+                expect("unsigned");accept("int");
+            }
+            def.params.push_back(identifier());
+        }while(accept(","));
+        expect(">");
+        def.overlay=accept("union");
+        if(!def.overlay&&!accept("class"))expect("struct");
+        auto key=identifier();
+        int braces=0;
+        while(peek()!=";"||braces){
+            auto t=take();
+            if(t=="{")++braces;
+            if(t=="}"&&--braces<0)throw runtime_error("Unbalanced template");
+            def.body.push_back(t);
+        }
+        expect(";");
+        if(!patterns.emplace(key,move(def)).second)throw runtime_error("Duplicate template");
+    }
+    void arguments(string& t){
+        if(!patterns.contains(t)||!accept("<"))return;
+        t+="<";
+        int level=1;
+        while(level){
+            auto token=take();
+            if(token=="<")++level;
+            if(token==">")--level;
+            if(t.size()>2048)throw runtime_error("Template argument too long");
+            if(isalnum((unsigned char)t.back())&&isalnum((unsigned char)token.front()))t+=" ";
+            t+=token;
+        }
+    }
+    shared_ptr<const Layout> specialize(const string& type,const Types& visible,int depth){
+        if(instances.contains(type))return instances.at(type);
+        if(++expansions>256||depth>32||!pending.insert(type).second)
+            throw runtime_error("Recursive or excessive template expansion");
+        auto split=type.find('<');
+        const auto& def=patterns.at(type.substr(0,split));
+        map<string,vector<string>> args;
+        size_t index=0;
+        int level=0;
+        string token;
+        auto emit=[&]{
+            if(index>=def.params.size())throw runtime_error("Excess template arguments");
+            if(!token.empty())args[def.params[index]].push_back(token);
+            token.clear();
+        };
+        for(char c:type.substr(split+1,type.size()-split-2)){
+            if(c==','&&!level){emit();++index;continue;}
+            if(c=='<')++level;
+            if(c=='>')--level;
+            if(string(" <>,*").find(c)!=string::npos){
+                emit();
+                if(c!=' '){token=c;emit();}
+            }else token+=c;
+        }
+        emit();
+        if(index+1!=def.params.size()||args.size()!=def.params.size())throw runtime_error("Missing template arguments");
+        auto saved=move(tokens);
+        auto cursor=pos;
+        tokens.clear();pos=0;
+        for(auto& t:def.body){
+            if(args.contains(t))tokens.insert(tokens.end(),args[t].begin(),args[t].end());
+            else tokens.push_back(t);
+            if(tokens.size()>32768)throw runtime_error("Template too large");
+        }
+        auto layout=record(visible,depth,type,def.overlay);
+        if(pos!=tokens.size())throw runtime_error("Unexpected template body");
+        tokens=move(saved);pos=cursor;
+        pending.erase(type);
+        return instances[type]=layout;
+    }
     string typeName(){
         string t=take();
+        arguments(t);
         if(aliases.contains(t))return aliases.at(t);
         if(t=="unsigned"||t=="signed"){
             string sign=t;
@@ -155,6 +240,7 @@ class Parser {
                 access();
                 if(peek()=="virtual")throw runtime_error("Virtual bases require compiler ABI data");
                 auto base=typeName();
+                if(base.find('<')!=string::npos)visible[base]=specialize(base,visible,depth+1);
                 if(!visible.contains(base)||visible.at(base)->overlay)
                     throw runtime_error("Expected a complete base class: "+base);
                 auto child=visible.at(base);
@@ -205,6 +291,8 @@ class Parser {
                 f.type=typeName();
             }
             if(!defined&&visible.contains(f.type))f.child=visible.at(f.type);
+            if(!defined&&peek()!="*"&&!f.type.ends_with("*")&&f.type.find('<')!=string::npos)
+                f.child=specialize(f.type,visible,depth+1);
             int n=f.type.ends_with("*")?ptr:scalar(f.type);
             if(peek()=="*"){
                 n=ptr;
@@ -257,7 +345,7 @@ public:
             for(size_t i=0;i<line.size();++i){
                 char c=line[i];
                 if(c==':'&&line[i+1]==':'){clean+="::";++i;continue;}
-                if(string("{};*[]:=(),").find(c)!=string::npos)clean+=string(" ")+c+" ";
+                if(string("{};*[]:=(),<>").find(c)!=string::npos)clean+=string(" ")+c+" ";
                 else clean+=c;
             }
             clean+='\n';
@@ -268,6 +356,16 @@ public:
         shared_ptr<Layout> root;
         bool preserve=false;
         do{
+            if(accept("template")){
+                preserve=true;
+                if(peek()=="<"){pattern();continue;}
+                if(!accept("class"))expect("struct");
+                auto spec=typeName();
+                if(spec.find('<')==string::npos)throw runtime_error("Expected a template specialization");
+                root=make_shared<Layout>(*specialize(spec,types,1));
+                expect(";");
+                continue;
+            }
             if(accept("using")){simpleAlias(true);preserve=true;continue;}
             bool td=accept("typedef");
             if(td){

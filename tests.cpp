@@ -14,7 +14,13 @@ struct alignas(32) Aligned {char x; alignas(16) int y;};
 struct Base {int id;};
 class Extra {public: void* ptr;};
 struct Derived: public Base, protected Extra {char flag;};
+template<class T, int N> struct Buffer { T values[N]; char end; };
+template<typename T> struct Wrapper { T value; };
 int main(){
+    auto t=lens::parse("template<class T, int N> struct Buffer {T values[N]; char end;}; template<typename T> struct Wrapper {T value;}; template struct Wrapper<Buffer<double,3>>;",8,8);
+    if(t.size!=sizeof(Wrapper<Buffer<double,3>>)||t.fields.at(0).child->fields.at(0).count!=3)return 12;
+    auto nested=lens::parse("template<class T> struct Item {T v;}; struct Data {Item<int> a; Item<double> b;};",8,8);
+    if(nested.size!=16||nested.fields[1].offset!=8)return 13;
     auto d=lens::parse("struct Base {int id;}; class Extra {public: void* ptr;}; struct Derived: public Base, protected Extra {char flag;};",sizeof(void*),8);
     Derived obj{};
     if(d.size!=sizeof(Derived)||d.alignment!=alignof(Derived)||d.fields.at(2).offset!=(char*)&obj.flag-(char*)&obj||!d.fields[0].child)return 11;
@@ -41,7 +47,7 @@ int main(){
     if(b.size!=sizeof(Packed)||b.alignment!=alignof(Packed)||b.fields[3].offset!=offsetof(Packed,weight))return 2;
     a.arrange(true);
     if(a.size!=24)return 3;
-    for(auto invalid:{"struct A {int i;}; struct B : virtual A {};","struct alignas(3) Bad {int x;};","struct X {int a; char a;};","struct X {int a[0];};","struct X {int a:33;};"}){
+    for(auto invalid:{"template<class T> struct Box {T x;}; struct Bad {Box<int, int> x;};","struct A {int i;}; struct B : virtual A {};","struct alignas(3) Bad {int x;};","struct X {int a; char a;};","struct X {int a[0];};","struct X {int a:33;};"}){
         try{lens::parse(invalid,8,8);return 4;}catch(const std::runtime_error&){}
     }
 }
