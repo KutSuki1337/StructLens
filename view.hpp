@@ -1,5 +1,6 @@
 #pragma once
 #include "layout.hpp"
+#include "document.hpp"
 #include "imgui.h"
 namespace ui {
 using namespace ImGui;
@@ -167,8 +168,8 @@ void inspect(Layout root,int pack,bool compact){
     }
     if(compact)TextColored(amber,"Preview changes member order and may break ABI.");
 }
-void draw(){
-    static char source[16384]=R"(struct Header {
+void draw(HWND owner){
+    static char source[doc::capacity]=R"(struct Header {
     uint16_t kind : 4;
     uint16_t flags : 5;
     uint16_t length : 7;
@@ -200,17 +201,33 @@ struct Packet {
     if(!l.simple){SameLine();TextColored(muted,"Fixed member order");}
     float w=max(920.f,GetContentRegionAvail().x);
     BeginChild("editor",{w*.36f,0},ImGuiChildFlags_Borders);
-    TextColored(muted,"SOURCE    /    C++");
+    static bool dirty=false;
+    static string notice;
+    bool loaded=false;
+    if(Button("Import header")){
+        try{
+            auto path=doc::choose(owner,L"C++ headers\0*.h;*.hpp;*.hh;*.hxx\0All files\0*.*\0");
+            if(!path.empty()){
+                auto data=doc::header(doc::readText(path));
+                if(!dirty||MessageBoxW(owner,L"Discard unsaved edits?",L"StructLens",MB_YESNO|MB_DEFBUTTON2)==IDYES){
+                    strcpy_s(source,data.c_str());loaded=dirty=true;compact=false;
+                    notice="Header imported";
+                }
+            }
+        }catch(const exception& e){notice=e.what();}
+    }
     PushFont(mono);
     bool changed=InputTextMultiline("##code",source,sizeof source,{-1,-76},ImGuiInputTextFlags_AllowTabInput);
     PopFont();
-    TextColored(muted,"Click > to inspect a nested record");
+    dirty|=changed;
+    TextColored(muted,"%s",notice.empty()?"Click > to inspect a nested record":notice.c_str());
+    if(IsItemHovered()&&!notice.empty())SetTooltip("%s",notice.c_str());
     TextColored(mint,"64 B lines   /   bits run low to high");
     EndChild(); SameLine();
     BeginChild("layout",{w*.64f-10,0},ImGuiChildFlags_Borders);
     static string error;
     static int last=-1;
-    if(changed||last!=arch*10+packing){
+    if(loaded||changed||last!=arch*10+packing){
         resetView();
         last=arch*10+packing;
         try{l=parse(source,arch?8:4,1<<packing);error.clear();}
@@ -221,5 +238,3 @@ struct Packet {
     EndChild();End();
 }
 }
-
-

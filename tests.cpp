@@ -1,4 +1,6 @@
 #include "layout.hpp"
+#define NOMINMAX
+#include "document.hpp"
 #include <cstddef>
 struct Probe {char tag; void* data; short values[3]; double weight; char end;};
 #pragma pack(push,2)
@@ -17,6 +19,9 @@ struct Derived: public Base, protected Extra {char flag;};
 template<class T, int N> struct Buffer { T values[N]; char end; };
 template<typename T> struct Wrapper { T value; };
 int main(){
+    auto h=doc::header("#ifndef ROW_H\r\n#define ROW_H\r\n#include <cstdint>\n/* block */ struct Row {std::uint32_t id;}; // test\n#endif\n");
+    if(lens::parse(h,4,8).size!=4)return 14;
+    try{doc::header("#pragma pack(1)\nstruct Z{};");return 15;}catch(const std::runtime_error&){}
     auto t=lens::parse("template<class T, int N> struct Buffer {T values[N]; char end;}; template<typename T> struct Wrapper {T value;}; template struct Wrapper<Buffer<double,3>>;",8,8);
     if(t.size!=sizeof(Wrapper<Buffer<double,3>>)||t.fields.at(0).child->fields.at(0).count!=3)return 12;
     auto nested=lens::parse("template<class T> struct Item {T v;}; struct Data {Item<int> a; Item<double> b;};",8,8);
