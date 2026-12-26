@@ -11,7 +11,13 @@ struct Envelope { char tag; union { Value data; int code; }; short end; };
 struct Bits { unsigned a:3; int b:5; unsigned :2; unsigned c:22; unsigned d:2; char end; };
 struct Barrier { unsigned char a:2; unsigned :0; char end; };
 struct alignas(32) Aligned {char x; alignas(16) int y;};
+struct Base {int id;};
+class Extra {public: void* ptr;};
+struct Derived: public Base, protected Extra {char flag;};
 int main(){
+    auto d=lens::parse("struct Base {int id;}; class Extra {public: void* ptr;}; struct Derived: public Base, protected Extra {char flag;};",sizeof(void*),8);
+    Derived obj{};
+    if(d.size!=sizeof(Derived)||d.alignment!=alignof(Derived)||d.fields.at(2).offset!=(char*)&obj.flag-(char*)&obj||!d.fields[0].child)return 11;
     auto al=lens::parse("struct alignas(32) Aligned {char x; alignas(16) int y;};",8,8);
     if(al.size!=sizeof(Aligned)||al.alignment!=alignof(Aligned)||al.fields[1].offset!=offsetof(Aligned,y))return 10;
     auto td=lens::parse("typedef unsigned long DWORD; typedef struct {DWORD x;} Key; using Ref = Key*; struct Row {Key k; Ref p;};",8,8);
@@ -35,7 +41,7 @@ int main(){
     if(b.size!=sizeof(Packed)||b.alignment!=alignof(Packed)||b.fields[3].offset!=offsetof(Packed,weight))return 2;
     a.arrange(true);
     if(a.size!=24)return 3;
-    for(auto invalid:{"struct alignas(3) Bad {int x;};","struct X {int a; char a;};","struct X {int a[0];};","struct X {int a:33;};"}){
+    for(auto invalid:{"struct A {int i;}; struct B : virtual A {};","struct alignas(3) Bad {int x;};","struct X {int a; char a;};","struct X {int a[0];};","struct X {int a:33;};"}){
         try{lens::parse(invalid,8,8);return 4;}catch(const std::runtime_error&){}
     }
 }

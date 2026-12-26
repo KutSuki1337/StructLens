@@ -146,8 +146,35 @@ class Parser {
         if(!name.empty())visible.erase(name);
         auto outerAliases=aliases;
         set<string> names,local;
+        auto access=[&]{return accept("public")||accept("private")||accept("protected");};
+        if(accept(":")){
+            if(overlay)throw runtime_error("A union cannot inherit");
+            l.simple=false;
+            set<const Layout*> bases;
+            do{
+                access();
+                if(peek()=="virtual")throw runtime_error("Virtual bases require compiler ABI data");
+                auto base=typeName();
+                if(!visible.contains(base)||visible.at(base)->overlay)
+                    throw runtime_error("Expected a complete base class: "+base);
+                auto child=visible.at(base);
+                if(child->fields.empty())throw runtime_error("Empty base optimization is unsupported");
+                if(!bases.insert(child.get()).second)throw runtime_error("Duplicate base: "+base);
+                if(l.fields.size()>=256)throw runtime_error("Too many bases");
+                Field f{};
+                f.type=base;
+                f.name="base "+base;
+                f.id=int(l.fields.size());
+                f.child=child;
+                f.bytes=child->size;
+                f.alignment=child->alignment;
+                l.fields.push_back(f);
+            }while(accept(","));
+        }
         expect("{");
         while(!accept("}")){
+            if(access()){expect(":");continue;}
+            if(peek()=="virtual")throw runtime_error("Virtual members require compiler ABI data");
             if(peek()=="typedef"||peek()=="using"){
                 simpleAlias(take()=="using");
                 l.simple=false;
@@ -160,10 +187,10 @@ class Parser {
             f.id=int(l.fields.size());
             bool defined=false;
             bool isUnion=accept("union");
-            if(isUnion||accept("struct")){
+            if(isUnion||accept("struct")||accept("class")){
                 int childAlign=alignmentSpec(visible);
                 f.type=peek()=="{"?"":identifier();
-                if(peek()=="{"){
+                if(peek()=="{"||peek()==":"){
                     defined=true;
                     l.simple=false;
                     auto sub=record(visible,depth+1,f.type,isUnion,childAlign);
@@ -230,7 +257,7 @@ public:
             for(size_t i=0;i<line.size();++i){
                 char c=line[i];
                 if(c==':'&&line[i+1]==':'){clean+="::";++i;continue;}
-                if(string("{};*[]:=()").find(c)!=string::npos)clean+=string(" ")+c+" ";
+                if(string("{};*[]:=(),").find(c)!=string::npos)clean+=string(" ")+c+" ";
                 else clean+=c;
             }
             clean+='\n';
@@ -251,7 +278,7 @@ public:
                 }
             }
             bool isUnion=accept("union");
-            if(!isUnion)expect("struct");
+            if(!isUnion&&!accept("class"))expect("struct");
             if(peek()=="alignas")preserve=true;
             int recordAlign=alignmentSpec(types);
             auto name=td&&peek()=="{"?string{}:identifier();
