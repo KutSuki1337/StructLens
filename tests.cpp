@@ -18,7 +18,20 @@ class Extra {public: void* ptr;};
 struct Derived: public Base, protected Extra {char flag;};
 template<class T, int N> struct Buffer { T values[N]; char end; };
 template<typename T> struct Wrapper { T value; };
+namespace sample {
+#include "examples/Particle.hpp"
+}
 int main(){
+    auto examples=std::filesystem::path(__FILE__).parent_path()/"examples";
+    auto imported=doc::header(doc::readText(examples/"Particle.hpp"));
+    auto saved=doc::load(examples/"Particle.slens");
+    if(imported!=saved.source||saved.arch!=1||saved.packing!=3)return 17;
+    auto model=lens::parse(imported,sizeof(void*),8);
+    sample::Particle particle{};
+    if(model.size!=sizeof particle||model.alignment!=alignof(sample::Particle)||
+       model.fields.at(1).offset!=(char*)&particle.position-(char*)&particle||
+       model.fields.at(2).offset!=(char*)&particle.mass-(char*)&particle||
+       model.fields.at(3).offset!=(char*)&particle.owner-(char*)&particle)return 18;
     auto file=std::filesystem::temp_directory_path()/("StructLens-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64())+".slens");
     doc::save(file,{"unfinished",0,3,false});
     doc::save(file,{"struct Test {\n int x;\n};",1,2,true});
