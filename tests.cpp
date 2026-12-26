@@ -6,7 +6,12 @@ struct Packed {char tag; void* data; short values[3]; double weight; char end;};
 #pragma pack(pop)
 struct Point { char x; int y; };
 struct Mesh { char tag; Point points[3]; struct Info {double z;} info; };
+union Value { double d; char raw[9]; };
+struct Envelope { char tag; union { Value data; int code; }; short end; };
 int main(){
+    auto e=lens::parse("union Value {double d; char raw[9];}; struct Envelope {char tag; union {Value data; int code;}; short end;};",sizeof(void*),8);
+    auto u=e.fields[1].child;
+    if(e.size!=sizeof(Envelope)||e.fields[1].offset!=offsetof(Envelope,data)||!u->overlay||u->size!=sizeof(Value)||u->fields[1].offset!=0)return 6;
     auto m=lens::parse("struct Point {char x; int y;}; struct Mesh {char tag; Point points[3]; struct Info {double z;} info;};",sizeof(void*),8);
     if(m.size!=sizeof(Mesh)||m.fields[1].offset!=offsetof(Mesh,points)||m.fields[1].child->fields[1].offset!=offsetof(Point,y)||m.fields[2].offset!=offsetof(Mesh,info))return 5;
     const char* src="struct Probe { char tag; void* data; short values[3]; double weight; char end; };";
@@ -20,4 +25,5 @@ int main(){
         try{lens::parse(invalid,8,8);return 4;}catch(const std::runtime_error&){}
     }
 }
+
 

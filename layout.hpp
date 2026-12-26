@@ -18,7 +18,7 @@ struct Field {
 };
 struct Layout {
     string name, source;
-    bool simple{true};
+    bool simple{true}, overlay{};
     vector<Field> fields;
     int size{}, alignment{1}, padding{};
     void arrange(bool compact) {
@@ -29,10 +29,10 @@ struct Layout {
         size=0;
         for(auto& f:fields){
             alignment=max(alignment,f.alignment);
-            f.offset=(size+f.alignment-1)&-f.alignment;
+            f.offset=overlay?0:(size+f.alignment-1)&-f.alignment;
             if(f.bytes>1048576-f.offset) throw runtime_error("Record exceeds 1 MiB");
-            size=f.offset+f.bytes;
-            payload+=f.bytes;
+            size=max(size,f.offset+f.bytes);
+            payload=overlay?max(payload,f.bytes):payload+f.bytes;
         }
         size=(max(1,size)+alignment-1)&-alignment;
         padding=size-payload;
@@ -71,11 +71,13 @@ class Parser {
         if(t.starts_with("std::"))t.erase(0,5);
         return sizes.contains(t)?sizes.at(t):t=="size_t"?ptr:0;
     }
-    shared_ptr<Layout> record(Types visible,int depth,string name){
+    shared_ptr<Layout> record(Types visible,int depth,string name,bool overlay){
         if(depth>32)throw runtime_error("Nesting limit: 32");
         auto rec=make_shared<Layout>();
         auto& l=*rec;
         l.name=name;
+        l.overlay=overlay;
+        l.simple=!overlay;
         if(!name.empty())visible.erase(name);
         set<string> names,local;
         expect("{");
@@ -83,17 +85,18 @@ class Parser {
             Field f{};
             f.id=int(l.fields.size());
             bool defined=false;
-            if(accept("struct")){
+            bool isUnion=accept("union");
+            if(isUnion||accept("struct")){
                 f.type=peek()=="{"?"":identifier();
                 if(peek()=="{"){
                     defined=true;
                     l.simple=false;
-                    auto sub=record(visible,depth+1,f.type);
+                    auto sub=record(visible,depth+1,f.type,isUnion);
                     if(!f.type.empty()){
                         if(!local.insert(f.type).second)throw runtime_error("Duplicate type: "+f.type);
                         visible[f.type]=sub;
                         if(accept(";"))continue;
-                    }else f.type="struct";
+                    }else f.type=isUnion?"union":"struct";
                     f.child=sub;
                 }
             }else f.type=take();
@@ -109,7 +112,9 @@ class Parser {
             }
             if(!n)throw runtime_error("Unsupported or incomplete type: "+f.type);
             f.alignment=f.child?f.child->alignment:min(n,pack);
-            f.name=identifier();
+            if(defined&&peek()==";"&&f.child&&f.child->name.empty())
+                f.name="<anonymous "+to_string(f.id)+">";
+            else f.name=identifier();
             if(!names.insert(f.name).second)throw runtime_error("Duplicate field: "+f.name);
             if(accept("[")){
                 f.count=number();
@@ -142,10 +147,11 @@ public:
         Types types;
         shared_ptr<Layout> root;
         do{
-            expect("struct");
+            bool isUnion=accept("union");
+            if(!isUnion)expect("struct");
             auto name=identifier();
             if(types.contains(name))throw runtime_error("Duplicate type: "+name);
-            root=record(types,0,name);
+            root=record(types,0,name,isUnion);
             types[name]=root;
             expect(";");
         }while(pos<tokens.size());
@@ -156,3 +162,4 @@ public:
 };
 inline Layout parse(const string& s,int ptr,int pack){return Parser(ptr,pack).run(s);}
 }
+
